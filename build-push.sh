@@ -55,7 +55,8 @@ DEFAULT_TAG="v${VLLM_VERSION}-alloy${ALLOY_VERSION}-1"
 # A profile image (another base, or no --task) is not the default image: it
 # needs a tag of its own, since the derived default names the v${VLLM_VERSION}
 # default image, and it never moves :latest, which default users may pull.
-# (An inherited TAG equal to the default tag still gets through: name it.)
+# (An inherited TAG equal to the default tag still gets through; the guard
+# cannot tell it apart from an explicit one.)
 VLLM_BASE_IMAGE="${VLLM_BASE_IMAGE:-}"
 VLLM_PASS_TASK="${VLLM_PASS_TASK:-1}"
 if [[ "${VLLM_PASS_TASK}" != [01] ]]; then
