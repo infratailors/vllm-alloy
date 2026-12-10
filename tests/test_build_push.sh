@@ -105,11 +105,16 @@ check "an existing tag is refused before any build" $?
 
 # A runtime profile's image: another base, passed as a build argument.
 BASE="vllm/vllm-openai:qwen4@sha256:abc"
-run HOST_PLATFORMS="linux/amd64, linux/arm64" VLLM_BASE_IMAGE="${BASE}" VLLM_PASS_TASK=0 PUSH_LATEST=0
+run HOST_PLATFORMS="linux/amd64, linux/arm64" VLLM_BASE_IMAGE="${BASE}" VLLM_PASS_TASK=0
 [[ ${rc} -eq 0 && "${calls}" == *"--build-arg VLLM_PASS_TASK=0 --build-arg VLLM_BASE_IMAGE=${BASE} --push"* ]]
 check "VLLM_BASE_IMAGE and VLLM_PASS_TASK reach the build as build arguments" $?
 [[ "${out}" == *"NOT in"*"deployment.vllm_alloy_image"* && "${out}" != *"Then pin this exact tag"* ]]
 check "a profile image is not to be pinned as the default image" $?
+[[ "${calls}" != *":latest"* ]]
+check "a profile image does not move :latest by default" $?
+run HOST_PLATFORMS="linux/amd64, linux/arm64" VLLM_BASE_IMAGE="${BASE}" PUSH_LATEST=1
+[[ ${rc} -ne 0 && "${calls}" != *"buildx build"* && "${out}" == *"never moves :latest"* ]]
+check "a profile image refuses PUSH_LATEST=1" $?
 
 # The default build is unchanged: the Dockerfile's base, --task passed.
 run HOST_PLATFORMS="linux/amd64, linux/arm64"
@@ -122,6 +127,11 @@ out="$(env -i PATH="${STUB_DIR}:${PATH}" CALLS="${CALLS}" HOST_PLATFORMS="linux/
   VLLM_BASE_IMAGE="${BASE}" bash "${ROOT}/build-push.sh" 2>&1)" || rc=$?
 [[ ${rc} -ne 0 && "${out}" == *"give the tag explicitly"* ]]
 check "another base needs an explicit tag" $?
+rc=0
+out="$(env -i PATH="${STUB_DIR}:${PATH}" CALLS="${CALLS}" HOST_PLATFORMS="linux/amd64, linux/arm64" \
+  VLLM_PASS_TASK=0 bash "${ROOT}/build-push.sh" 2>&1)" || rc=$?
+[[ ${rc} -ne 0 && "${out}" == *"give the tag explicitly"* ]]
+check "VLLM_PASS_TASK=0 needs an explicit tag" $?
 
 run HOST_PLATFORMS="linux/amd64, linux/arm64" VLLM_PASS_TASK=false
 [[ ${rc} -ne 0 && "${calls}" != *"buildx build"* && "${out}" == *"must be 0 or 1"* ]]

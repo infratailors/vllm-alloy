@@ -32,15 +32,17 @@ Image path: `ghcr.io/infratailors/vllm-alloy:<tag>`
   image.
 - **Tag immutability is a hard rule:** never re-push an existing tag — Gcore does
   not re-pull an unchanged tag. Bump the trailing counter (`-2`, `-3`, …) on every
-  rebuild and update the pinned tag in the webapp config
-  (`deployment.vllm_alloy_image`) deliberately.
+  rebuild and update the pinned tag in the webapp deliberately: the `default`
+  profile's `managed` entry in its `runtime-profiles.yaml`
+  (`deployment.vllm_alloy_image` is only an operator override there).
 - **One image per webapp runtime profile** (webapp ADR-0032). The vLLM base is
   the `VLLM_BASE_IMAGE` build argument; its default stays in step with
   `VLLM_VERSION` in `build-push.sh` (a test checks it). An image for another
   profile is pinned in that profile's `managed` entry in the webapp, never in
-  `deployment.vllm_alloy_image`. Whether the entrypoint passes `--task` is the
-  image's `VLLM_PASS_TASK` build argument, never a deployment env var. How to
-  build one: README.md, "Another vLLM runtime profile's image".
+  `deployment.vllm_alloy_image`, and never moves `:latest`. Whether the
+  entrypoint passes `--task` is the image's `VLLM_PASS_TASK` build argument,
+  never a deployment env var. How to build one: README.md, "Another vLLM
+  runtime profile's image".
 
 ## Architecture (spans multiple files)
 
@@ -71,8 +73,8 @@ remove them. See README.md for the full env table (runtime + observability label
 
 ## Coordination with the webapp
 
-This image is consumed by the separate webapp repo, which pins one immutable tag in
-`deployment.vllm_alloy_image` and injects the env contract at deploy time. The
+This image is consumed by the separate webapp repo, which pins one immutable tag per
+runtime profile in its `runtime-profiles.yaml` and injects the env contract at deploy time. The
 env var names here (`MODEL_NAME`, `VLLM_TASK`, `MAX_MODEL_LEN`, `GPU_MEM_UTIL`,
 `DTYPE`, `EXTRA_VLLM_ARGS`, `ALLOY_*`, `DEPLOYMENT_ID`, `USER_ID`, `PROJECT_ID`,
 `CLOUD_PROVIDER`, `INSTANCE_TYPE`) are a contract with that webapp — renaming one is

@@ -135,11 +135,12 @@ echo "$GITHUB_PAT" | docker login ghcr.io -u <github-username> --password-stdin
 
 The webapp gives a model family that needs another vLLM its own runtime
 profile, each with its own vllm-alloy image (webapp ADR-0032). Build one on
-that profile's vLLM base, pinned by digest, with an explicit tag and without
-moving `:latest`:
+that profile's vLLM base, pinned by its multi-arch index digest (the one
+`docker buildx imagetools inspect <base>` prints, not a per-platform digest
+from `docker inspect`), with an explicit tag:
 
 ```bash
-VLLM_BASE_IMAGE=vllm/vllm-openai:<tag>@sha256:<digest> VLLM_PASS_TASK=0 PUSH_LATEST=0 ./build-push.sh <tag>
+VLLM_BASE_IMAGE=vllm/vllm-openai:<tag>@sha256:<index-digest> VLLM_PASS_TASK=0 ./build-push.sh <tag>
 ```
 
 | Build argument | Default | Purpose |
@@ -149,10 +150,17 @@ VLLM_BASE_IMAGE=vllm/vllm-openai:<tag>@sha256:<digest> VLLM_PASS_TASK=0 PUSH_LAT
 
 `VLLM_PASS_TASK` is baked into the image, not set per deployment: the webapp
 sends `VLLM_TASK` to every pod. Check whether a base still takes `--task` with
-`docker run --rm <base> --help`. A build with `VLLM_BASE_IMAGE` needs an
-explicit tag, since the default tag names the v0.11.0 base. Pin the result in
+`docker run --rm <base> --help=all | grep -- --task` (plain `--help` groups
+the flags and may hide it). A build with `VLLM_BASE_IMAGE` or
+`VLLM_PASS_TASK=0` needs an explicit tag, since the default tag names the
+default image, and never moves `:latest`.
+
+The build only proves the Dockerfile ran on the new base. Before pinning, run
+the pushed image once on a GPU with a small model (`MODEL_NAME`) and check that
+vLLM, Alloy and the GPU exporter all start: a newer base may move
+`vllm.entrypoints.openai.api_server` or its Python environment. Pin the result in
 that profile's `managed` entry in the webapp's `runtime-profiles.yaml`, never
-in `deployment.vllm_alloy_image`, which every default model runs.
+in `deployment.vllm_alloy_image`, an override that every default model runs.
 
 ### Platforms
 
@@ -187,8 +195,9 @@ prefer a full build.
 
 Tags are immutable by convention and the script refuses to overwrite one: Gcore
 does not re-pull an unchanged tag, so bump the trailing counter on every rebuild
-and update `deployment.vllm_alloy_image` in the webapp.
+and update the profile's `managed` entry in the webapp's `runtime-profiles.yaml`.
 
 **Tag immutability:** never re-push the same tag — Gcore does not re-pull an
 unchanged tag. Bump the trailing counter on every rebuild and update the pinned
-tag in the webapp (`deployment.vllm_alloy_image`) deliberately.
+tag in the webapp (the profile's `managed` entry in `runtime-profiles.yaml`)
+deliberately.
