@@ -13,7 +13,13 @@
 #
 # Build + push (multi-arch, linux/amd64 + linux/arm64): ./build-push.sh <tag>
 # Local single-platform build: docker build --platform linux/arm64 -t <name> .
-FROM vllm/vllm-openai:v0.11.0
+#
+# VLLM_BASE_IMAGE: the vLLM image to build on. The default is the image the
+# `default` runtime profile runs; another profile's image (webapp ADR-0032)
+# passes its own, pinned by digest, through build-push.sh. Keep this default
+# in step with VLLM_VERSION in build-push.sh (tests/test_build_push.sh).
+ARG VLLM_BASE_IMAGE=vllm/vllm-openai:v0.11.0
+FROM ${VLLM_BASE_IMAGE}
 
 # Pin Alloy; the alloy-linux-<arch> zip asset naming is stable across 1.x.
 ARG ALLOY_VERSION=1.16.2
@@ -21,6 +27,13 @@ ARG ALLOY_VERSION=1.16.2
 # default here overrides BuildKit's value, so an arm64 build would install the
 # amd64 Alloy binary. Requires BuildKit (Docker's default builder since 23.0).
 ARG TARGETARCH
+# VLLM_PASS_TASK=1: the entrypoint passes `--task "${VLLM_TASK}"` to vLLM.
+# Build with 0 for a vLLM that no longer accepts --task (it moved to
+# --runner/--convert); that image then serves generation only and refuses any
+# other VLLM_TASK. The image decides this, not the deployment: the webapp sends
+# VLLM_TASK to every pod. Baked into the image's env for the entrypoint.
+ARG VLLM_PASS_TASK=1
+ENV VLLM_PASS_TASK=${VLLM_PASS_TASK}
 
 USER root
 RUN set -eux; \

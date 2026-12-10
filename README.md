@@ -37,7 +37,7 @@ registry credentials required.
 | Env | Default | Purpose |
 |-----|---------|---------|
 | `MODEL_NAME` | `bigcode/starcoder2-3b` | HuggingFace model id served by vLLM |
-| `VLLM_TASK` | `generate` | vLLM `--task` (e.g. `generate`, `embed`) |
+| `VLLM_TASK` | `generate` | vLLM `--task` (e.g. `generate`, `embed`). An image built with `VLLM_PASS_TASK=0` passes no `--task` and refuses anything but `generate` |
 | `MAX_MODEL_LEN` | `16384` | vLLM `--max-model-len` |
 | `GPU_MEM_UTIL` | `0.90` | vLLM `--gpu-memory-utilization` |
 | `DTYPE` | `auto` | vLLM `--dtype` (e.g. `bfloat16` for quirks) |
@@ -110,6 +110,10 @@ bash tests/test_egress_preflight.sh
 bash tests/test_build_push.sh
 ```
 
+```bash
+bash tests/test_vllm_task.sh
+```
+
 The tests stub `getent`, `alloy`, `python3` and `docker`, so they need no
 network, no GPU, no Docker daemon and no image build. The entrypoint tests run
 the real `entrypoint.sh`.
@@ -126,6 +130,29 @@ echo "$GITHUB_PAT" | docker login ghcr.io -u <github-username> --password-stdin
 ./build-push.sh                        # default tag, derived from the pinned versions
 ./build-push.sh v0.11.0-alloy1.16.2-2  # or an explicit one
 ```
+
+### Another vLLM runtime profile's image
+
+The webapp gives a model family that needs another vLLM its own runtime
+profile, each with its own vllm-alloy image (webapp ADR-0032). Build one on
+that profile's vLLM base, pinned by digest, with an explicit tag and without
+moving `:latest`:
+
+```bash
+VLLM_BASE_IMAGE=vllm/vllm-openai:<tag>@sha256:<digest> VLLM_PASS_TASK=0 PUSH_LATEST=0 ./build-push.sh <tag>
+```
+
+| Build argument | Default | Purpose |
+|-----|---------|---------|
+| `VLLM_BASE_IMAGE` | `vllm/vllm-openai:v0.11.0` | The vLLM image to build on |
+| `VLLM_PASS_TASK` | `1` | `0` for a vLLM that no longer accepts `--task` (it moved to `--runner`/`--convert`); the image then serves generation only |
+
+`VLLM_PASS_TASK` is baked into the image, not set per deployment: the webapp
+sends `VLLM_TASK` to every pod. Check whether a base still takes `--task` with
+`docker run --rm <base> --help`. A build with `VLLM_BASE_IMAGE` needs an
+explicit tag, since the default tag names the v0.11.0 base. Pin the result in
+that profile's `managed` entry in the webapp's `runtime-profiles.yaml`, never
+in `deployment.vllm_alloy_image`, which every default model runs.
 
 ### Platforms
 

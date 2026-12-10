@@ -15,6 +15,14 @@
 #   FORCE=1 ./build-push.sh <existing-tag>   # override the immutability guard
 #   PLATFORMS=linux/amd64 ./build-push.sh    # build only some platforms
 #
+# Another vLLM runtime profile's image (webapp ADR-0032) is built on its own
+# vLLM base, pinned by digest, with an explicit tag and without :latest:
+#   VLLM_BASE_IMAGE=vllm/vllm-openai:<tag>@sha256:<digest> \
+#     VLLM_PASS_TASK=0 PUSH_LATEST=0 ./build-push.sh <tag>
+# VLLM_BASE_IMAGE: the Dockerfile's base (default: its v0.11.0 image).
+# VLLM_PASS_TASK: 1 (default) passes --task to vLLM; 0 for a vLLM that no
+# longer accepts it (the image then serves generation only).
+#
 # PLATFORMS: the image is multi-arch by default (linux/amd64 + linux/arm64, the
 # two platforms the vllm/vllm-openai base ships), pushed as ONE tag so each host
 # pulls its own architecture. It builds from an x86_64 or an ARM host alike:
@@ -36,11 +44,25 @@ set -euo pipefail
 # Skip that and the pull fails with a 403 that reads like "image not found".
 REGISTRY_IMAGE="ghcr.io/infratailors/vllm-alloy"
 
-# Versions pinned in the Dockerfile — keep these in sync with it (FROM line and
-# the ALLOY_VERSION arg). They form the default tag.
+# Versions pinned in the Dockerfile — keep these in sync with it (the
+# VLLM_BASE_IMAGE default and the ALLOY_VERSION arg). They form the default tag.
 VLLM_VERSION="0.11.0"
 ALLOY_VERSION="1.16.2"
 DEFAULT_TAG="v${VLLM_VERSION}-alloy${ALLOY_VERSION}-1"
+
+# Another base image needs a tag of its own: the derived default names the
+# v${VLLM_VERSION} base, and pushing another vLLM under it would mislabel it.
+VLLM_BASE_IMAGE="${VLLM_BASE_IMAGE:-}"
+VLLM_PASS_TASK="${VLLM_PASS_TASK:-1}"
+if [[ "${VLLM_PASS_TASK}" != [01] ]]; then
+  echo "ERROR: VLLM_PASS_TASK must be 0 or 1, not '${VLLM_PASS_TASK}'." >&2
+  exit 1
+fi
+if [[ -n "${VLLM_BASE_IMAGE}" && -z "${1:-${TAG:-}}" ]]; then
+  echo "ERROR: VLLM_BASE_IMAGE is set; give the tag explicitly." >&2
+  echo "The default tag ${DEFAULT_TAG} names the v${VLLM_VERSION} base." >&2
+  exit 1
+fi
 
 # Tag precedence: 1st CLI arg > $TAG > derived default.
 TAG="${1:-${TAG:-$DEFAULT_TAG}}"
@@ -111,10 +133,15 @@ tags=(-t "${IMAGE}")
 if [ "${PUSH_LATEST}" = "1" ]; then
   tags+=(-t "${REGISTRY_IMAGE}:latest")
 fi
+build_args=(--build-arg "VLLM_PASS_TASK=${VLLM_PASS_TASK}")
+if [[ -n "${VLLM_BASE_IMAGE}" ]]; then
+  build_args+=(--build-arg "VLLM_BASE_IMAGE=${VLLM_BASE_IMAGE}")
+fi
 echo "Building and pushing ${IMAGE} for ${PLATFORMS}"
 echo "  context: ${SCRIPT_DIR}"
+echo "  base: ${VLLM_BASE_IMAGE:-the Dockerfile default (v${VLLM_VERSION})}, VLLM_PASS_TASK=${VLLM_PASS_TASK}"
 docker buildx build --builder "${BUILDER}" --platform "${PLATFORMS}" \
-  --provenance=false "${tags[@]}" --push "${SCRIPT_DIR}"
+  --provenance=false "${tags[@]}" "${build_args[@]}" --push "${SCRIPT_DIR}"
 
 echo
 echo "Pushed platforms:"
@@ -132,6 +159,12 @@ echo "Done: ${IMAGE}"
 echo "Verify anonymous pull (package must be public -- see the note at the top):"
 echo "  docker pull ${IMAGE}"
 echo
-echo "Then pin this exact tag in the webapp: deployment.vllm_alloy_image"
+if [[ -n "${VLLM_BASE_IMAGE}" ]]; then
+  echo "This image is for a non-default vLLM runtime profile: pin it by digest as"
+  echo "that profile's managed entry in the webapp's runtime-profiles.yaml, NOT in"
+  echo "deployment.vllm_alloy_image (which every default model runs)."
+else
+  echo "Then pin this exact tag in the webapp: deployment.vllm_alloy_image"
+fi
 echo "A public image needs no Gcore registry credentials; a private one needs a"
 echo "registry_credentials object referenced via credentials_name in terraform.tfvars."

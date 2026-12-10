@@ -13,6 +13,24 @@
 # verbatim.
 set -euo pipefail
 
+# --- --task ------------------------------------------------------------------
+# Passed unless the image was built with VLLM_PASS_TASK=0 (see the
+# Dockerfile), for a vLLM that no longer accepts it. Such an image serves
+# generation only, so any other task is refused before anything starts rather
+# than silently served as generation.
+TASK_ARGS=(--task "${VLLM_TASK:-generate}")
+if [[ "${VLLM_PASS_TASK:-1}" != [01] ]]; then
+  echo "entrypoint: VLLM_PASS_TASK must be 0 or 1, not '${VLLM_PASS_TASK}'." >&2
+  exit 2
+elif [[ "${VLLM_PASS_TASK:-1}" == 0 ]]; then
+  if [[ "${VLLM_TASK:-generate}" != generate ]]; then
+    echo "entrypoint: VLLM_TASK=${VLLM_TASK} is not supported by this image" \
+         "(built with VLLM_PASS_TASK=0: generation only)." >&2
+    exit 2
+  fi
+  TASK_ARGS=()
+fi
+
 # --- Alloy (background) ------------------------------------------------------
 # Its own HTTP UI binds to localhost only; the service port is vLLM's 8000.
 alloy run \
@@ -38,7 +56,7 @@ egress_preflight
 read -ra EXTRA_ARGS <<< "${EXTRA_VLLM_ARGS:-}"
 python3 -m vllm.entrypoints.openai.api_server \
   --model "${MODEL_NAME:-bigcode/starcoder2-3b}" \
-  --task "${VLLM_TASK:-generate}" \
+  "${TASK_ARGS[@]}" \
   --host 0.0.0.0 \
   --port "${LISTEN_PORT:-8000}" \
   --max-model-len "${MAX_MODEL_LEN:-16384}" \

@@ -34,6 +34,13 @@ Image path: `ghcr.io/infratailors/vllm-alloy:<tag>`
   not re-pull an unchanged tag. Bump the trailing counter (`-2`, `-3`, …) on every
   rebuild and update the pinned tag in the webapp config
   (`deployment.vllm_alloy_image`) deliberately.
+- **One image per webapp runtime profile** (webapp ADR-0032). The vLLM base is
+  the `VLLM_BASE_IMAGE` build argument; its default stays in step with
+  `VLLM_VERSION` in `build-push.sh` (a test checks it). An image for another
+  profile is pinned in that profile's `managed` entry in the webapp, never in
+  `deployment.vllm_alloy_image`. Whether the entrypoint passes `--task` is the
+  image's `VLLM_PASS_TASK` build argument, never a deployment env var. How to
+  build one: README.md, "Another vLLM runtime profile's image".
 
 ## Architecture (spans multiple files)
 

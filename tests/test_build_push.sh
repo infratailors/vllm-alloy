@@ -61,7 +61,7 @@ run HOST_PLATFORMS="linux/amd64, linux/386"
 # Both platforms available (* marks are tolerated): one multi-arch push.
 run HOST_PLATFORMS="linux/amd64*, linux/arm64, linux/386"
 [[ ${rc} -eq 0 ]]; check "builds when every platform is available" $?
-[[ "${calls}" == *"buildx build --builder vllm-alloy --platform linux/amd64,linux/arm64 --provenance=false -t ${IMG}:v-test -t ${IMG}:latest --push "* ]]
+[[ "${calls}" == *"buildx build --builder vllm-alloy --platform linux/amd64,linux/arm64 --provenance=false -t ${IMG}:v-test -t ${IMG}:latest --build-arg VLLM_PASS_TASK=1 --push "* ]]
 check "one buildx push for both platforms, with :latest" $?
 [[ "${out}" == *"linux/amd64"*"linux/arm64"* && "${out}" != *"unknown/unknown"* ]]
 check "reports the pushed platforms, without attestation entries" $?
@@ -102,6 +102,37 @@ run HOST_PLATFORMS="linux/arm64/v8" PLATFORMS=linux/arm64
 run HOST_PLATFORMS="linux/amd64, linux/arm64" TAG_EXISTS=1
 [[ ${rc} -ne 0 && "${calls}" != *"buildx"* && "${out}" == *"already exists"* ]]
 check "an existing tag is refused before any build" $?
+
+# A runtime profile's image: another base, passed as a build argument.
+BASE="vllm/vllm-openai:qwen4@sha256:abc"
+run HOST_PLATFORMS="linux/amd64, linux/arm64" VLLM_BASE_IMAGE="${BASE}" VLLM_PASS_TASK=0 PUSH_LATEST=0
+[[ ${rc} -eq 0 && "${calls}" == *"--build-arg VLLM_PASS_TASK=0 --build-arg VLLM_BASE_IMAGE=${BASE} --push"* ]]
+check "VLLM_BASE_IMAGE and VLLM_PASS_TASK reach the build as build arguments" $?
+[[ "${out}" == *"NOT in"*"deployment.vllm_alloy_image"* && "${out}" != *"Then pin this exact tag"* ]]
+check "a profile image is not to be pinned as the default image" $?
+
+# The default build is unchanged: the Dockerfile's base, --task passed.
+run HOST_PLATFORMS="linux/amd64, linux/arm64"
+[[ ${rc} -eq 0 && "${calls}" == *"--build-arg VLLM_PASS_TASK=1 --push"* && "${calls}" != *"VLLM_BASE_IMAGE"* ]]
+check "the default build keeps the Dockerfile base and passes --task" $?
+
+# Another base under the derived default tag would mislabel the image.
+rc=0
+out="$(env -i PATH="${STUB_DIR}:${PATH}" CALLS="${CALLS}" HOST_PLATFORMS="linux/amd64, linux/arm64" \
+  VLLM_BASE_IMAGE="${BASE}" bash "${ROOT}/build-push.sh" 2>&1)" || rc=$?
+[[ ${rc} -ne 0 && "${out}" == *"give the tag explicitly"* ]]
+check "another base needs an explicit tag" $?
+
+run HOST_PLATFORMS="linux/amd64, linux/arm64" VLLM_PASS_TASK=false
+[[ ${rc} -ne 0 && "${calls}" != *"buildx build"* && "${out}" == *"must be 0 or 1"* ]]
+check "VLLM_PASS_TASK other than 0/1 is refused before building" $?
+
+# The derived default tag names the Dockerfile's default base.
+version="$(sed -n 's/^VLLM_VERSION="\(.*\)"$/\1/p' "${ROOT}/build-push.sh")"
+grep -qxF "ARG VLLM_BASE_IMAGE=vllm/vllm-openai:v${version}" "${ROOT}/Dockerfile"
+check "Dockerfile's default base matches build-push.sh's VLLM_VERSION" $?
+grep -qxF 'FROM ${VLLM_BASE_IMAGE}' "${ROOT}/Dockerfile"
+check "Dockerfile builds FROM the VLLM_BASE_IMAGE argument" $?
 
 # A default on TARGETARCH overrides BuildKit's value: the arm64 half of the
 # image would install the amd64 Alloy binary and fail with "Exec format error".
